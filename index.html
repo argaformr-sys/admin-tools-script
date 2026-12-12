@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BISNISZU Admin</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b0d16; color: #eee; margin: 0; padding: 16px; max-width: 720px; margin: auto; }
+  h2 { margin: 18px 0 8px; font-size: 18px; }
+  h3 { margin: 16px 0 6px; font-size: 15px; color: #c4b5fd; }
+  input, textarea, select { width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border-radius: 8px; border: 1px solid #4b5563; background: #1f2437; color: #f3f4f6; font: inherit; }
+  input::placeholder, textarea::placeholder { color: #9ca3af; }
+  button { padding: 10px 14px; margin: 4px 4px 4px 0; border: none; border-radius: 8px; background: #7c3aed; color: #fff; font: inherit; cursor: pointer; }
+  button.danger { background: #dc2626; }
+  button.ok { background: #16a34a; }
+  button.gray { background: #374151; }
+  button.blue { background: #1d9bf0; }
+  .card { border: 1px solid #262a3d; border-radius: 12px; padding: 14px; margin: 10px 0; background: #0f1220; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border: 1px solid #262a3d; border-radius: 10px; margin: 6px 0; flex-wrap: wrap; }
+  .small { font-size: 12px; color: #9ca3af; word-break: break-all; }
+  .out { font-size: 13px; color: #a7f3d0; min-height: 18px; margin-top: 6px; }
+  .hidden { display: none !important; }
+  .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #16a34a33; color: #4ade80; }
+  .badge.banned { background: #dc262633; color: #f87171; }
+  .badge.verified { background: #1d9bf033; color: #7dd3fc; }
+  .badge.premium { background: #f59e0b33; color: #fcd34d; }
+  .badge.pending { background: #f59e0b33; color: #fcd34d; }
+  .list { max-height: 320px; overflow-y: auto; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  code { background: #151826; padding: 2px 6px; border-radius: 6px; user-select: all; }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+
+<div id="status" class="small" style="padding:8px 0;">Memuat...</div>
+
+<div id="login">
+  <h2>Admin BISNISZU</h2>
+  <div class="tabs">
+    <button id="tabLogin" onclick="authTab('login')">Masuk</button>
+    <button id="tabReg" class="gray" onclick="authTab('register')">Buat Akun</button>
+  </div>
+  <input id="email" type="email" placeholder="Email" />
+  <input id="pass" type="password" placeholder="Password (min. 6 karakter)" />
+  <input id="pass2" type="password" placeholder="Ulangi password" class="hidden" />
+  <button id="authBtn" onclick="doAuth()">Masuk</button>
+  <div id="loginMsg" class="small" style="margin-top:10px;"></div>
+</div>
+
+<div id="panel" class="hidden">
+  <h2>Admin BISNISZU</h2>
+
+  <div class="card">
+    <h3>Aksi Cepat</h3>
+    <input id="qTarget" placeholder="ID perusahaan, username, atau ID pengguna" />
+    <button class="danger" onclick="quickBan(true)">BLOKIR</button>
+    <button class="ok" onclick="quickBan(false)">Buka Blokir</button>
+    <button class="blue" onclick="quickVerify(true)">Beri Centang</button>
+    <button class="gray" onclick="quickVerify(false)">Cabut Centang</button>
+    <div class="out" id="qStatus"></div>
+  </div>
+
+  <div class="card">
+    <h3>Permintaan Premium <button class="gray" style="float:right;margin:0;padding:6px 10px;" onclick="loadLists()">Muat Ulang</button></h3>
+    <p class="small">Cek bukti pembayaran, lalu setujui atau tolak. Setelah disetujui, premium aktif sesuai paket.</p>
+    <div class="list" id="listPremium">Memuat...</div>
+    <div class="out" id="pStatus"></div>
+  </div>
+
+  <div class="card">
+    <h3>Kirim Pesan Notifikasi</h3>
+    <p class="small">Target di atas bisa perusahaan (pesan masuk ke perusahaan itu) atau pengguna (pesan masuk ke semua perusahaan tempat dia bergabung).</p>
+    <input id="nTitle" placeholder="Judul" />
+    <textarea id="nMsg" rows="3" placeholder="Isi pesan"></textarea>
+    <button onclick="quickSend()">Kirim ke Target</button>
+    <button class="gray" onclick="sendAll()">Kirim ke Semua Perusahaan</button>
+    <div class="out" id="nStatus"></div>
+  </div>
+
+  <div class="card">
+    <h3>Daftar Perusahaan</h3>
+    <div class="list" id="listCompanies">Memuat...</div>
+  </div>
+
+  <div class="card">
+    <h3>Daftar Pengguna</h3>
+    <div class="list" id="listUsers">Memuat...</div>
+  </div>
+
+  <button class="danger" onclick="logout()">Keluar</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, collection, query, where, limit, addDoc, updateDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyA108T7I4_bqFow1GUye9Z5-Iv62iIMCXc",
+  authDomain: "satanxd-global-chat.firebaseapp.com",
+  projectId: "satanxd-global-chat",
+  storageBucket: "satanxd-global-chat.firebasestorage.app",
+  messagingSenderId: "990211157205",
+  appId: "1:990211157205:web:d3ac49b206b3238668065c"
+});
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// Durasi paket Premium (hari). Ubah di sini jika perlu.
+const PREMIUM_DURATION_DAYS = { bulanan: 30, tahunan: 365 };
+
+let currentUid = null;
+
+window.addEventListener('error', (e) => { $('status').textContent = 'Error: ' + e.message; $('status').style.color = '#f87171'; });
+window.addEventListener('unhandledrejection', (e) => { $('status').textContent = 'Error: ' + (e.reason?.message || e.reason); $('status').style.color = '#f87171'; });
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- MASUK / BUAT AKUN ----------
+let authMode = "login";
+
+window.authTab = (mode) => {
+  authMode = mode;
+  $("pass2").classList.toggle("hidden", mode !== "register");
+  $("authBtn").textContent = mode === "login" ? "Masuk" : "Buat Akun";
+  $("tabLogin").classList.toggle("gray", mode !== "login");
+  $("tabReg").classList.toggle("gray", mode !== "register");
+  $("loginMsg").textContent = "";
+};
+
+window.doAuth = async () => {
+  const email = $("email").value.trim();
+  const pass = $("pass").value;
+  if (authMode === "register") {
+    if (pass.length < 6) return ($("loginMsg").textContent = "Password minimal 6 karakter.");
+    if (pass !== $("pass2").value) return ($("loginMsg").textContent = "Ulangi password tidak sama.");
+    try {
+      $("loginMsg").textContent = "Membuat akun...";
+      await createUserWithEmailAndPassword(auth, email, pass);
+    } catch (e) {
+      $("loginMsg").textContent = "Gagal membuat akun: " + e.message;
+    }
+  } else {
+    try {
+      $("loginMsg").textContent = "Memeriksa...";
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (e) {
+      $("loginMsg").textContent = "Gagal masuk: " + e.message;
+    }
+  }
+};
+
+window.logout = () => signOut(auth);
+
+$("status").textContent = "Script berjalan, menghubungkan ke Firebase...";
+const authTimeout = setTimeout(() => {
+  $("status").innerHTML = "Tidak bisa terhubung ke Firebase. Coba: (1) buka halaman ini lewat https (misalnya Firebase Hosting / GitHub Pages), bukan langsung dari file di HP; (2) pastikan internet aktif; (3) pastikan Email/Password sudah aktif di Firebase Authentication.";
+  $("status").style.color = "#fbbf24";
+}, 8000);
+
+onAuthStateChanged(auth, async (user) => {
+  clearTimeout(authTimeout);
+  $("status").textContent = "";
+  $("status").style.color = "";
+  if (!user) {
+    currentUid = null;
+    $("login").classList.remove("hidden");
+    $("panel").classList.add("hidden");
+    return;
+  }
+  $("loginMsg").textContent = "";
+  const adm = await getDoc(doc(db, "admins", user.uid));
+  if (!adm.exists()) {
+    $("login").classList.remove("hidden");
+    $("loginMsg").innerHTML = `Akun ini belum terdaftar sebagai admin.<br>UID Anda: <code>${esc(user.uid)}</code><br>Kirimkan UID ini ke pemilik sistem untuk ditambahkan.`;
+    await signOut(auth);
+    return;
+  }
+  currentUid = user.uid;
+  $("login").classList.add("hidden");
+  $("panel").classList.remove("hidden");
+  loadLists();
+});
+
+// ---------- CARI TARGET: ID perusahaan / ID pengguna / username ----------
+async function resolveTarget(raw) {
+  const v = raw.trim();
+  if (!v) return null;
+
+  const c = await getDoc(doc(db, "companies", v));
+  if (c.exists()) return { type: "company", id: c.id, name: c.data().name, banned: c.data().banned === true };
+
+  const u = await getDoc(doc(db, "users", v));
+  if (u.exists()) return { type: "user", id: u.id, name: u.data().name, banned: u.data().banned === true };
+
+  const q = await getDocs(query(collection(db, "users"), where("username", "==", v.toLowerCase()), limit(1)));
+  if (!q.empty) {
+    const d = q.docs[0];
+    return { type: "user", id: d.id, name: d.data().name, banned: d.data().banned === true };
+  }
+  return null;
+}
+
+// ---------- BLOKIR / BUKA BLOKIR ----------
+window.quickBan = async (flag) => {
+  const t = await resolveTarget($("qTarget").value);
+  if (!t) return setOut("qStatus", "Tidak ditemukan. Cek ID perusahaan atau username.", true);
+
+  const label = t.type === "company" ? "perusahaan" : "akun";
+  if (!confirm(`${flag ? "BLOKIR" : "Buka blokir"} ${label} "${t.name || t.id}"?`)) return;
+
+  await updateDoc(doc(db, t.type === "company" ? "companies" : "users", t.id), { banned: flag });
+  setOut("qStatus", `"${t.name || t.id}" sekarang ${flag ? "DIBLOKIR" : "AKTIF"}.`);
+  loadLists();
+};
+
+// ---------- CENTANG BIRU ----------
+window.setVerified = async (uid, flag) => {
+  if (!confirm(`${flag ? "Beri" : "Cabut"} centang biru untuk akun ini?`)) return false;
+  await updateDoc(doc(db, "users", uid), { verified: flag });
+  return true;
+};
+
+window.quickVerify = async (flag) => {
+  const t = await resolveTarget($("qTarget").value);
+  if (!t) return setOut("qStatus", "Tidak ditemukan. Isi ID pengguna atau username.", true);
+  if (t.type !== "user") return setOut("qStatus", "Centang biru hanya untuk akun pengguna.", true);
+  if (await window.setVerified(t.id, flag)) {
+    setOut("qStatus", `Centang biru "${t.name || t.id}" ${flag ? "diberikan" : "dicabut"}.`);
+    loadLists();
+  }
+};
+
+// ---------- PREMIUM ----------
+function toDate(x) {
+  if (!x) return null;
+  if (typeof x.toDate === "function") return x.toDate();
+  const d = new Date(x);
+  return isNaN(d) ? null : d;
+}
+
+window.approvePremium = async (reqId, uid, plan) => {
+  if (!confirm(`Setujui Premium ${plan} untuk pengguna ini?`)) return;
+  const days = PREMIUM_DURATION_DAYS[plan] ?? 30;
+  const expiresAt = Timestamp.fromDate(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+  try {
+    await updateDoc(doc(db, "users", uid), {
+      premium: { active: true, plan, expiresAt, approvedAt: serverTimestamp(), approvedBy: currentUid }
+    });
+    await updateDoc(doc(db, "premium_requests", reqId), {
+      status: "approved", approvedAt: serverTimestamp(), approvedBy: currentUid
+    });
+    setOut("pStatus", `Premium ${plan} disetujui, berlaku ${days} hari.`);
+  } catch (e) {
+    setOut("pStatus", "Gagal menyetujui: " + e.message, true);
+  }
+  loadLists();
+};
+
+window.rejectPremium = async (reqId) => {
+  const reason = prompt("Alasan penolakan (opsional):", "Bukti pembayaran tidak valid");
+  if (reason === null) return;
+  try {
+    await updateDoc(doc(db, "premium_requests", reqId), {
+      status: "rejected", rejectReason: reason, rejectedAt: serverTimestamp(), rejectedBy: currentUid
+    });
+    setOut("pStatus", "Permintaan ditolak.");
+  } catch (e) {
+    setOut("pStatus", "Gagal menolak: " + e.message, true);
+  }
+  loadLists();
+};
+
+// ---------- KIRIM PESAN ----------
+function getPayload() {
+  const title = $("nTitle").value.trim();
+  const message = $("nMsg").value.trim();
+  if (!title || !message) {
+    setOut("nStatus", "Judul dan isi pesan wajib diisi.", true);
+    return null;
+  }
+  return { type: "ADMIN_BROADCAST", title, message, createdAt: serverTimestamp() };
+}
+
+window.quickSend = async () => {
+  const payload = getPayload();
+  if (!payload) return;
+  const t = await resolveTarget($("qTarget").value);
+  if (!t) return setOut("nStatus", "Target tidak ditemukan.", true);
+
+  let cids = [];
+  if (t.type === "company") {
+    cids = [t.id];
+  } else {
+    const m = await getDocs(query(collection(db, "company_members"), where("userId", "==", t.id)));
+    cids = m.docs.map(d => d.data().companyId).filter(Boolean);
+  }
+
+  for (const cid of cids) {
+    await addDoc(collection(db, "notifications"), { ...payload, companyId: cid });
+  }
+  setOut("nStatus", cids.length
+    ? `Terkirim ke ${cids.length} perusahaan.`
+    : "Pengguna ini belum bergabung dengan perusahaan mana pun.", cids.length === 0);
+};
+
+window.sendAll = async () => {
+  const payload = getPayload();
+  if (!payload) return;
+  if (!confirm("Kirim pesan ini ke SEMUA perusahaan?")) return;
+  const snap = await getDocs(collection(db, "companies"));
+  for (const c of snap.docs) {
+    await addDoc(collection(db, "notifications"), { ...payload, companyId: c.id });
+  }
+  setOut("nStatus", `Terkirim ke ${snap.size} perusahaan.`);
+};
+
+// ---------- DAFTAR ----------
+async function loadLists() {
+  const cs = await getDocs(collection(db, "companies"));
+  $("listCompanies").innerHTML = cs.docs.map(d => {
+    const c = d.data();
+    const banned = c.banned === true;
+    return `<div class="row">
+      <div>
+        <div><b>${esc(c.name)}</b> <span class="badge ${banned ? "banned" : ""}">${banned ? "DIBLOKIR" : "AKTIF"}</span></div>
+        <div class="small">ID: ${esc(d.id)}</div>
+      </div>
+      <button class="${banned ? "ok" : "danger"}" onclick="setBan('companies','${esc(d.id)}', ${!banned})">${banned ? "Buka" : "Blokir"}</button>
+    </div>`;
+  }).join("") || "Belum ada perusahaan.";
+
+  // Permintaan Premium yang menunggu
+  const pr = await getDocs(query(collection(db, "premium_requests"), where("status", "==", "pending")));
+  const reqs = pr.docs.map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+  $("listPremium").innerHTML = reqs.map(r => {
+    const t = toDate(r.createdAt);
+    return `<div class="row" style="align-items:flex-start;">
+      <div style="min-width:0;flex:1;">
+        <div><b>${esc(r.userName || "-")}</b> @${esc(r.username || "-")} <span class="badge pending">PENDING</span></div>
+        <div class="small">Paket: <b>${esc(r.plan || "-")}</b>${t ? " • " + esc(t.toLocaleString("id-ID")) : ""}</div>
+        <div class="small">${esc(r.email || "")} • UID: ${esc(r.userId || "")}</div>
+        ${r.proofURL
+          ? `<a href="${esc(r.proofURL)}" target="_blank" rel="noopener"><img src="${esc(r.proofURL)}" alt="Bukti pembayaran" style="display:block;max-width:100%;max-height:320px;border-radius:10px;margin-top:6px;border:1px solid #262a3d;background:#fff;" onerror="this.outerHTML='<div class=small>Gambar tidak bisa dimuat. Cek aturan Storage.</div>'" /></a><div class="small">Klik gambar untuk membuka ukuran penuh</div>`
+          : `<div class="small">Tanpa bukti (kemungkinan upload gagal, minta pengguna kirim ulang)</div>`}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="ok" onclick="approvePremium('${esc(r.id)}','${esc(r.userId)}','${esc(r.plan || "bulanan")}')">Setujui</button>
+        <button class="danger" onclick="rejectPremium('${esc(r.id)}')">Tolak</button>
+      </div>
+    </div>`;
+  }).join("") || "Tidak ada permintaan premium yang menunggu.";
+
+  const us = await getDocs(collection(db, "users"));
+  $("listUsers").innerHTML = us.docs.map(d => {
+    const u = d.data();
+    const banned = u.banned === true;
+    const verified = u.verified === true;
+    const prem = u.premium || {};
+    const exp = toDate(prem.expiresAt);
+    const premActive = prem.active === true && exp && exp > new Date();
+    return `<div class="row">
+      <div style="min-width:0;">
+        <div><b>${esc(u.name || "-")}</b> @${esc(u.username || "-")}
+          <span class="badge ${banned ? "banned" : ""}">${banned ? "DIBLOKIR" : "AKTIF"}</span>
+          ${verified ? '<span class="badge verified">✔ Terverifikasi</span>' : ""}
+          ${premActive ? `<span class="badge premium">PREMIUM ${esc(prem.plan || "")}</span>` : ""}
+        </div>
+        <div class="small">${esc(u.email || "")} • ID: ${esc(d.id)}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="blue" onclick="toggleVerify('${esc(d.id)}', ${!verified})">${verified ? "Cabut Centang" : "Beri Centang"}</button>
+        <button class="${banned ? "ok" : "danger"}" onclick="setBan('users','${esc(d.id)}', ${!banned})">${banned ? "Buka" : "Blokir"}</button>
+      </div>
+    </div>`;
+  }).join("") || "Belum ada pengguna.";
+}
+
+window.toggleVerify = async (uid, flag) => {
+  if (await window.setVerified(uid, flag)) loadLists();
+};
+
+window.setBan = async (col, id, flag) => {
+  if (!confirm(`${flag ? "BLOKIR" : "Buka blokir"} ini?`)) return;
+  await updateDoc(doc(db, col, id), { banned: flag });
+  loadLists();
+};
+
+function setOut(id, text, isError = false) {
+  const el = $(id);
+  el.textContent = text;
+  el.style.color = isError ? "#f87171" : "#a7f3d0";
+}
+</script>
+</body>
+</html>
